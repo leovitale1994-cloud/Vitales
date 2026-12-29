@@ -24,6 +24,7 @@ a{color:var(--ac)}p{color:var(--mut)}
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--nav);display:flex;justify-content:center;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
 nav button{flex:1;max-width:104px;background:none;border:0;color:#aab3cc;font-size:.72rem;padding:6px 0}
 nav button[aria-current]{color:#fff;background:#ffffff1f}nav span{display:block;font-size:1.25rem}
+.pastas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.pastas button{text-align:left;font-weight:600}.pastas button[aria-pressed]{border:2px solid var(--ac)}
 </style>
 <main><p id="aviso">Carregando…</p><div id="topo"></div><div id="form"></div><div id="lista"></div></main>
 <nav></nav>
@@ -37,6 +38,9 @@ const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const abas=[['inicio','🏠','Início'],['agenda','📅','Agenda'],['docs','📁','Documentos'],['mercado','🛒','Mercado'],['financas','💰','Finanças']];
 const dados={agenda:[],docs:[],mercado:[],financas:[]};
+const pessoas=['Leo','Yas','Vic','Kauan'];
+const dono=x=>{if(x.pessoa)return x.pessoa;const t=(x.titulo||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return /\byas/.test(t)?'Yas':/\bleo/.test(t)?'Leo':/\bvic/.test(t)?'Vic':/\bkauan/.test(t)?'Kauan':'Outros'};
+let pasta='Leo';
 let aba='inicio',db=null,casa={},pronto=false,mes=new Date().toLocaleDateString('sv').slice(0,7);
 const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const falha=()=>{$('aviso').textContent='Não foi possível salvar. Confira se você tem permissão para editar.'};
@@ -54,7 +58,7 @@ function tela(){
   t=`<div class="hero" ${foto}>${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}<h1>${esc(casa.nome||'Nossa Família')}</h1></div><h2>Próximos compromissos</h2>`;
  }
  if(aba==='agenda')f=campo('titulo','Compromisso','text','required class="w"')+campo('data','Data','date','required')+campo('hora','Hora','time')+campo('quem','Quem vai?','text','class="w"')+botao;
- if(aba==='docs')f=campo('titulo','Nome do documento','text','required class="w"')+campo('link','Link do iCloud ou Drive','url','class="w"')+campo('nota','Onde está guardado ou observação','text','class="w"')+botao;
+ if(aba==='docs')f='<select name="pessoa" class="w" aria-label="De quem é?">'+[...pessoas,'Outros'].map(p=>`<option ${p===pasta?'selected':''}>${p}</option>`).join('')+'</select>'+campo('titulo','Nome do documento','text','required class="w"')+campo('link','Link do iCloud ou Drive','url','class="w"')+campo('nota','Onde está guardado ou observação','text','class="w"')+botao;
  if(aba==='mercado')f=campo('titulo','O que falta?','text','required class="w"')+botao;
  if(aba==='financas'){t+=`<input type="month" id="mes" value="${mes}" aria-label="Mês">`;
   f=campo('titulo','Descrição','text','required class="w"')+campo('valor','Valor (R$)','text','required inputmode="decimal"')+'<select name="tipo" aria-label="Tipo"><option value="s">Saída</option><option value="e">Entrada</option></select>'+botao}
@@ -69,6 +73,9 @@ function lista(){
  else if(c==='mercado')l.sort((a,b)=>!!a.ok-!!b.ok);
  else if(c==='financas'){l=l.filter(x=>x.mes===mes);const s=t=>l.filter(x=>x.tipo===t).reduce((n,x)=>n+(+x.valor||0),0);
   extra=`<p>Entradas ${brl(s('e'))}<br>Saídas ${brl(s('s'))}</p><h2>Saldo ${brl(s('e')-s('s'))}</h2>`}
+ if(c==='docs'){const nomes=[...pessoas];if(pasta==='Outros'||l.some(x=>dono(x)==='Outros'))nomes.push('Outros');
+  extra='<div class="pastas">'+nomes.map(p=>`<button type="button" data-pasta="${p}" ${p===pasta?'aria-pressed="true"':''}>📁 ${p}<small>${l.filter(x=>dono(x)===p).length} arquivo(s)</small></button>`).join('')+'</div>';
+  l=l.filter(x=>dono(x)===pasta)}
  const linha=x=>{
   let ini='',sub='',tit=esc(x.titulo);
   if(c==='agenda'){const d=new Date(x.data+'T12:00');ini=`<span class="dia">${d.getDate()}<small>${d.toLocaleDateString('pt-BR',{month:'short'})}</small></span>`;sub=[x.hora||'Dia todo',x.quem].filter(Boolean).map(esc).join(', ')}
@@ -82,6 +89,7 @@ function lista(){
 }
 addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.pasta){pasta=b.dataset.pasta;const q=document.querySelector('[name=pessoa]');if(q)q.value=pasta;lista();return}
  if(b.id==='sair'){auth.signOut().then(()=>location.reload());return}
  if(b.id==='criar'||b.id==='senha'){entrar(b.id);return}
  if(b.dataset.aba){aba=b.dataset.aba;tela();scrollTo(0,0)}
@@ -98,7 +106,7 @@ addEventListener('submit',async e=>{
  try{
   if(aba==='inicio'){const n={};if(d.nome)n.nome=d.nome;if(d.capa?.size)n.foto=await reduzir(d.capa);await salvarCasa(n);return}
   if(aba==='financas'){let v=d.valor.replace(/[^\d.,]/g,'');if(v.includes(',')||/^\d{1,3}(\.\d{3})+$/.test(v))v=v.replace(/\./g,'').replace(',','.');d.valor=+v;if(!d.valor){$('aviso').textContent='Digite um valor, como 25,90.';return}d.mes=mes}
-  if(await salvar(aba,{id:crypto.randomUUID(),...d})){f.reset();$('aviso').textContent=''}
+  if(await salvar(aba,{id:crypto.randomUUID(),...d})){f.reset();if(aba==='docs'){pasta=d.pessoa;f.elements.pessoa.value=pasta;lista()}$('aviso').textContent=''}
  }catch(err){$('aviso').textContent='Não foi possível salvar a foto. Tente outra imagem.'}
  finally{btn.disabled=false}
 });
